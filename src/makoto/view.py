@@ -89,7 +89,7 @@ def view_run(store: RunStore, *, active: bool = False) -> RunView:
     step = next_step(events)
     written = sum(event["step"] == "engineer" and "error" not in event for event in events)
     attempt = written + 1 if step == "engineer" else max(written, 1)
-    results = _results(store, info, written)
+    results = run_results(store)
     current = [result for result in results if result.attempt == attempt]
     timed = [e for e in events if not e["step"].startswith("model_")]
     budgets = [e["vram_budget_gb"] for e in events if "vram_budget_gb" in e]
@@ -196,6 +196,15 @@ def describe(store: RunStore, events: list[dict[str, Any]]) -> list[Line]:
     return lines
 
 
+def run_results(store: RunStore) -> list[RunResult]:
+    """The saved result of every experiment, in the order they ran."""
+    seeds = store.info.settings.seed_list
+    runs = [(RunMode.SMOKE, seeds[0]), *((RunMode.FULL, seed) for seed in seeds)]
+    written = sum(e["step"] == "engineer" and "error" not in e for e in store.events())
+    found = [store.load_result(n, *run) for n in range(1, written + 1) for run in runs]
+    return [result for result in found if result]
+
+
 def approval_rows(request: ApprovalRequest) -> list[tuple[str, str]]:
     """Everything the user should check before any code is written."""
     public, hidden, settings = request.spec.public, request.spec.hidden, request.settings
@@ -246,13 +255,6 @@ def duration(seconds: float) -> str:
     if seconds < 3600:
         return f"{seconds // 60}m {seconds % 60:02}s"
     return f"{seconds // 3600}h {seconds % 3600 // 60:02}m"
-
-
-def _results(store: RunStore, info: RunInfo, attempts: int) -> list[RunResult]:
-    runs = [(RunMode.SMOKE, info.settings.seed_list[0])]
-    runs += [(RunMode.FULL, seed) for seed in info.settings.seed_list]
-    found = [store.load_result(n, *run) for n in range(1, attempts + 1) for run in runs]
-    return [result for result in found if result]
 
 
 def _seeds(info: RunInfo, results: list[RunResult], *, active: bool) -> list[Seed]:

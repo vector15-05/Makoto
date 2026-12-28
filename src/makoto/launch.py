@@ -1,5 +1,6 @@
 """Start, continue and stop runs. Shared by the commands and the app."""
 
+import dataclasses
 import os
 import signal
 import subprocess
@@ -17,10 +18,26 @@ from makoto.graph import Approval, ApprovalRequest, Decision, run_workflow
 from makoto.models import ModelClient
 from makoto.paper import load_paper
 from makoto.runner import DockerRunner
+from makoto.schemas import AuditIssue, AuditReport, Severity
 from makoto.state import Settings
 from makoto.store import RunStore
 
 LETTERS = {"a": Decision.APPROVE, "r": Decision.REJECT, "f": Decision.FEEDBACK}
+
+# Stands in for an audit when a benchmark turns the Auditor off.
+NOT_AUDITED = AuditReport(
+    passed=True,
+    issues=[
+        AuditIssue(
+            severity=Severity.MINOR,
+            description="The Auditor was turned off for the benchmark, so nothing was checked.",
+            evidence="",
+        )
+    ],
+    faithful_to_paper=True,
+    leakage_found=False,
+    hardcoding_found=False,
+)
 
 
 def make_settings(**values: float) -> Settings:
@@ -52,6 +69,8 @@ def continue_run(
     else:
         client = ModelClient(load_config(), record=store.log_event, notify=notify)
         agents, runner = real_agents(client), DockerRunner(store.run_id, notify)
+    if not store.info.audited:
+        agents = dataclasses.replace(agents, auditor=lambda request: NOT_AUDITED)
     run_workflow(store, agents, runner, ask=ask, notify=notify)
 
 

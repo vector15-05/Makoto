@@ -5,6 +5,7 @@ which the user is warned about at approval, and the Engineer's own scripts, whic
 knowing the target.
 """
 
+import secrets
 from collections.abc import Sequence
 
 from makoto.agents import EngineerBriefing, LeadBriefing, RunFailure
@@ -12,6 +13,12 @@ from makoto.policy import Action
 from makoto.redact import redact_audit, redact_spec, scrub
 from makoto.report import Attempt
 from makoto.schemas import AuditReport, ExperimentCode, PaperSpec, RunStatus
+
+
+def untrusted(title: str, text: str) -> str:
+    """Mark text as data. The random tag can't be closed by the text itself."""
+    tag = f"untrusted-{secrets.token_hex(4)}"
+    return f"## {title}\n<{tag}>\n{text}\n</{tag}>"
 
 
 def engineer_briefing(

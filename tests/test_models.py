@@ -6,8 +6,8 @@ from langchain_core.exceptions import ModelAuthenticationError, ModelRateLimitEr
 from langchain_core.messages import AIMessage
 
 from makoto import models
-from makoto.agents import LeadDecision
-from makoto.agents.real import real_agents
+from makoto.agents import AuditRequest, LeadDecision
+from makoto.agents.real import auditor_request, real_agents
 from makoto.config import AGENTS, Config, ModelChoice
 from makoto.graph import run_workflow
 from makoto.models import RETRY_WAITS_SECONDS, ModelCallError, ModelClient, create_model
@@ -228,3 +228,16 @@ def test_engineer_is_told_what_it_can_use(make_spec):
 def test_schemas_can_be_sent_to_a_provider():
     for schema in (PaperSpec, ExperimentCode, AuditReport, LeadDecision):
         create_model(CHOICE).with_structured_output(schema, include_raw=True)
+
+
+def test_the_auditor_sees_how_training_went(make_spec, make_result):
+    request = AuditRequest(
+        paper_text="paper",
+        spec=make_spec(),
+        code=ExperimentCode(prepare_script="p", experiment_script="e", notes="n"),
+        results=[make_result(seed=1, log="epoch 1 loss 1.3865")],
+        target_literals=[],
+    )
+    text = auditor_request(request)
+    title, _, rest = text.partition("Log of the full run, seed 1\n<untrusted-")
+    assert title and "epoch 1 loss 1.3865" in rest

@@ -14,6 +14,7 @@ from makoto import doctor as checks
 from makoto import launch, sandbox
 from makoto.errors import MakotoError
 from makoto.graph import Approval, ApprovalRequest, Decision
+from makoto.state import Settings
 from makoto.store import RunStore
 from makoto.verdict import MIN_SUCCESSFUL_SEEDS
 from makoto.view import approval_rows, printable
@@ -145,6 +146,40 @@ def report(run_id: str) -> None:
         console.print(Markdown(text))
     else:
         typer.echo(text, nl=False)
+
+
+@app.command()
+def bench(
+    file: Annotated[Path, typer.Argument(help="A benchmark file, such as bench/papers.yaml.")],
+    no_auditor: Annotated[bool, typer.Option(help="Accept every result unchecked.")] = False,
+) -> None:
+    """Run a benchmark. It approves its own runs, and continues where it stopped."""
+    from makoto.bench import Bench
+
+    problem = None
+    try:
+        benchmark = Bench(RUNS, file, audited=not no_auditor)
+        limit = len(benchmark.cases) * Settings().max_gpu_minutes
+        _say(f"{len(benchmark.cases)} papers, up to {limit:g} GPU minutes in total.")
+        benchmark.run(_say)
+    except MakotoError as error:
+        problem = f"{error}\n\nTo continue the benchmark later, run the same command again."
+    except KeyboardInterrupt:
+        _say("\nStopped. To continue, run the same command again.")
+        raise typer.Exit(130) from None
+    if problem:
+        _fail(problem)
+    path = benchmark.write_summary()
+    _say("\n" + path.read_text(encoding="utf-8"))
+    _say(f"Saved in {path}")
+
+
+@app.command()
+def mcp() -> None:
+    """Let tools such as Claude Code read past runs. They start this command themselves."""
+    from makoto.mcp_server import build_server
+
+    build_server(RUNS).run("stdio")
 
 
 def _continue(store: RunStore) -> None:

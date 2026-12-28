@@ -36,6 +36,7 @@ class RunInfo(Model):
     paper: str
     started: datetime
     demo: bool
+    audited: bool = True  # only a benchmark can turn the Auditor off
     settings: Settings
 
 
@@ -50,14 +51,26 @@ class RunStore:
 
     @classmethod
     def create(
-        cls, root: Path, *, paper: str, text: str, settings: Settings, demo: bool = False
+        cls,
+        root: Path,
+        *,
+        paper: str,
+        text: str,
+        settings: Settings,
+        demo: bool = False,
+        audited: bool = True,
     ) -> Self:
         started = datetime.now(UTC)
         store = cls(root, f"{started:%Y%m%d-%H%M%S}-{secrets.token_hex(2)}")
         store.path.mkdir(parents=True)
         (store.path / "paper.txt").write_text(text, encoding="utf-8")
         info = RunInfo(
-            run_id=store.run_id, paper=paper, started=started, demo=demo, settings=settings
+            run_id=store.run_id,
+            paper=paper,
+            started=started,
+            demo=demo,
+            audited=audited,
+            settings=settings,
         )
         _write(store.path / "run.json", info.model_dump_json(indent=2))
         return store

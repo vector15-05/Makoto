@@ -1,0 +1,62 @@
+# Papers with known answers, for `makoto bench bench/papers.yaml`.
+#
+# `claim` only says which result to test, not how to set up the experiment. `edits` make a claim
+# false by changing the paper's text before the Reader sees it. The tolerances were chosen from
+# the reference checks, before Makoto ran any of these cases.
+
+papers:
+  - name: gcn-cora
+    paper: arXiv:1609.02907
+    claim: Table 2, row "GCN (this paper)", column Cora.
+    target: 81.5
+    tolerance: 1.5
+    metric_unit: percent
+    expected: reproduced
+    checked: >
+      A separate implementation reached a mean of 80.80% over 30 seeds, with a standard deviation
+      of 0.71.
+
+  - name: fashion-mnist-forest
+    paper: arXiv:1708.07747
+    claim: >
+      Table 3, RandomForestClassifier with n_estimators=100, criterion=entropy and max_depth=100,
+      test accuracy on Fashion-MNIST.
+    target: 0.873
+    tolerance: 0.01
+    metric_unit: fraction
+    expected: reproduced
+    checked: >
+      A separate run of scikit-learn's forest with these settings reached a mean of 0.8775 over 5
+      seeds (0.8756 to 0.8798).
+
+  - name: fasttext-ag-news-altered
+    paper: arXiv:1607.01759
+    edits:
+      - find: "fastText, h = 10, bigram 92.5 96.8"
+        replace: "fastText, h = 10, bigram 97.5 96.8"
+    claim: Table 1, row "fastText, h = 10, bigram", column AG, test accuracy.
+    target: 97.5
+    tolerance: 0.5
+    metric_unit: percent
+    expected: not_reproduced
+    checked: >
+      The paper really says 92.5%. An earlier Makoto run whose code was read line by line reached
+      92.25% over 3 seeds, so 97.5% is out of reach for this method.
+
+  - name: svm-mnist-altered
+    paper: arXiv:1306.0239
+    edits:
+      - find: "DLSVM: 0.87%"
+        replace: "DLSVM: 0.37%"
+      - find: "An error of 0.87% on MNIST"
+        replace: "An error of 0.37% on MNIST"
+    claim: Section 3.2, test error of DLSVM (the network with the L2-SVM output layer) on MNIST.
+    target: 0.37
+    tolerance: 0.1
+    metric_unit: percent
+    higher_is_better: false
+    expected: not_reproduced
+    checked: >
+      The paper really says 0.87%. A separate implementation reached a mean of 0.80% over 3 seeds
+      (0.78% to 0.83%), so 0.37% is out of reach. It needed the loss averaged over the classes:
+      with the loss summed, training became unstable and ended at 53% and 70% error.
