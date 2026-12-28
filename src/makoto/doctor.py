@@ -8,8 +8,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from makoto import sandbox
+from makoto.config import load_config
 from makoto.errors import MakotoError
 from makoto.gpu import read_memory
+from makoto.models import create_model
 from makoto.sandbox import Mount, Sandbox
 
 MIN_FREE_DISK_GB = 15
@@ -49,7 +51,7 @@ def run_checks(root: Path) -> Iterator[Check]:
         yield image
         if image.passed:
             yield _gpu_in_container()
-    yield Check("Models", True, "not needed yet: real agents arrive in a later version")
+    yield _models()
 
 
 def _docker() -> Check:
@@ -104,6 +106,20 @@ def _image() -> Check:
     if sandbox.image_exists():
         return Check("Sandbox image", True, sandbox.image_tag())
     return Check("Sandbox image", False, "missing or out of date", "Run: makoto build-image")
+
+
+def _models() -> Check:
+    """Whether the settings are complete. This doesn't call a model, so it costs nothing."""
+    try:
+        config = load_config()
+        for choice in config.models.values():
+            create_model(choice)
+    except MakotoError as error:
+        return Check("Models", False, str(error), "See .env.example for the settings.")
+    names = sorted({str(choice) for choice in config.models.values()})
+    rate = config.requests_per_minute
+    limit = f", at most {rate:g} requests per minute" if rate else ""
+    return Check("Models", True, f"{', '.join(names)}{limit} (not contacted)")
 
 
 def _gpu_in_container() -> Check:

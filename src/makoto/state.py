@@ -28,6 +28,11 @@ class Settings(Model):
     def seed_list(self) -> list[int]:
         return list(range(self.seeds))
 
+    @property
+    def minutes_per_seed(self) -> float:
+        """The longest a full run may take if every seed is to fit in the GPU budget."""
+        return min(self.run_timeout_minutes, self.max_gpu_minutes / self.seeds)
+
 
 class RunState(TypedDict, total=False):
     run_id: str

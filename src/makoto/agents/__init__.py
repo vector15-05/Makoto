@@ -1,7 +1,7 @@
 """What each agent is given and must return.
 
 An agent is a function from its request to its answer. That keeps the graph independent of
-models: tests and the demo use plain functions, and real agents come in Phase 4.
+models: tests and the demo use plain functions, and `agents.real` uses a model.
 """
 
 from collections.abc import Callable
@@ -24,6 +24,7 @@ from makoto.schemas import (
 class ReaderRequest(Model):
     paper_text: str
     vram_budget_gb: float | None
+    minutes_per_seed: float
     feedback: str = ""
     previous_spec: PaperSpec | None = None
 
@@ -42,6 +43,7 @@ class EngineerBriefing(Model):
     spec: PublicSpec
     attempt: int
     vram_budget_gb: float | None
+    minutes_per_seed: float
     guidance: str
     previous_code: ExperimentCode | None
     failures: list[RunFailure]

@@ -208,6 +208,14 @@ def ensure_prepare_network() -> None:
         raise SandboxError(f"Docker couldn't create a network.\n{created.stderr.strip()}")
 
 
+def main_packages() -> list[str]:
+    """The packages an experiment may use, with their versions."""
+    wanted = (IMAGE_FOLDER / "requirements.in").read_text().splitlines()
+    pinned = (IMAGE_FOLDER / "requirements.txt").read_text().splitlines()
+    names = {line for line in wanted if line and not line.startswith("#")}
+    return [line.split()[0] for line in pinned if line.partition("==")[0] in names]
+
+
 def image_exists() -> bool:
     return _docker("image", "inspect", image_tag()).returncode == 0
 

@@ -63,6 +63,7 @@ class DockerRunner:
         self.notify = notify
 
     def vram_budget_gb(self) -> float:
+        sandbox.require_image()  # asked for first, so a missing image is found out early
         return read_memory().budget_gb
 
     def prepare(self, work: Path, data: Path, timeout_seconds: float) -> PrepareResult:

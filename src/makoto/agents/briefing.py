@@ -20,6 +20,7 @@ def engineer_briefing(
     code: ExperimentCode | None,
     guidance: str,
     vram_budget_gb: float | None,
+    minutes_per_seed: float,
 ) -> EngineerBriefing:
     if code is not None:
         code = code.model_copy(update={"notes": _scrub(code.notes, spec)})
@@ -27,6 +28,7 @@ def engineer_briefing(
         spec=redact_spec(spec),
         attempt=len(attempts) + 1,
         vram_budget_gb=vram_budget_gb,
+        minutes_per_seed=minutes_per_seed,
         guidance=_scrub(guidance, spec),
         previous_code=code,
         failures=_failures(spec, attempts),

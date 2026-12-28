@@ -12,10 +12,15 @@ from rich.text import Text
 
 from makoto import doctor as checks
 from makoto import sandbox
+from makoto.agents.real import real_agents
+from makoto.config import load_config
 from makoto.demo import PAPER, PAPER_TEXT, DemoRunner, demo_agents
 from makoto.errors import MakotoError
 from makoto.graph import Approval, ApprovalRequest, Decision, run_workflow
+from makoto.models import ModelClient
+from makoto.paper import load_paper
 from makoto.report import format_difference, format_value
+from makoto.runner import DockerRunner
 from makoto.schemas import ValueSource
 from makoto.state import Settings
 from makoto.store import RunStore
@@ -33,7 +38,7 @@ console = Console()
 
 @app.command()
 def doctor() -> None:
-    """Check Docker, GPU access and the sandbox image."""
+    """Check Docker, GPU access, the sandbox image and the model settings."""
     failed = False
     for check in checks.run_checks(RUNS):
         failed |= not check.passed
@@ -72,7 +77,7 @@ def run(
 ) -> None:
     """Start a reproduction."""
     try:
-        Settings(
+        settings = Settings(
             seeds=seeds,
             max_gpu_minutes=max_gpu_minutes,
             run_timeout_minutes=run_timeout,
@@ -82,7 +87,14 @@ def run(
     except ValidationError as error:
         problem = error.errors()[0]
         _fail(f"{problem['loc'][0]}: {problem['msg']}")
-    _fail("Real papers aren't supported yet. Try `makoto demo` to see how a run works.")
+    try:
+        load_config()  # checked before anything is downloaded
+        loaded = load_paper(paper)
+    except MakotoError as error:
+        _fail(str(error))
+    if loaded.was_cut:
+        _say("The paper is very long, so only its first part will be read.")
+    _continue(RunStore.create(RUNS, paper=loaded.source, text=loaded.text, settings=settings))
 
 
 @app.command()
@@ -97,10 +109,7 @@ def demo() -> None:
 @app.command()
 def resume(run_id: str) -> None:
     """Continue an interrupted run."""
-    store = _open(run_id)
-    if not store.info.demo:
-        _fail("Only demo runs can be resumed in this version.")
-    _continue(store)
+    _continue(_open(run_id))
 
 
 @app.command(name="list")
@@ -142,12 +151,19 @@ def report(run_id: str) -> None:
 
 def _continue(store: RunStore) -> None:
     _say(f"Run {store.run_id}")
+
+    def notify(text: str) -> None:
+        _say(f"  {text}")
+
     try:
-        run_workflow(
-            store, demo_agents(), DemoRunner(), ask=_ask, notify=lambda text: _say(f"  {text}")
-        )
+        if store.info.demo:
+            agents, runner = demo_agents(), DemoRunner()
+        else:
+            client = ModelClient(load_config(), record=store.log_event, notify=notify)
+            agents, runner = real_agents(client), DockerRunner(store.run_id, notify)
+        run_workflow(store, agents, runner, ask=_ask, notify=notify)
     except MakotoError as error:
-        _fail(str(error))
+        _fail(f"{error}\n\nTo continue this run later: makoto resume {store.run_id}")
     except (KeyboardInterrupt, typer.Abort):
         _say(f"\nStopped. Continue with: makoto resume {store.run_id}")
         raise typer.Exit(130) from None

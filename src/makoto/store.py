@@ -19,7 +19,7 @@ from typing import Any, Self
 
 from makoto.errors import MakotoError
 from makoto.redact import redact_spec
-from makoto.report import Report, render_markdown
+from makoto.report import ModelUsage, Report, render_markdown
 from makoto.schemas import AuditReport, ExperimentCode, Model, PaperSpec, RunMode, RunResult
 from makoto.state import Settings
 
@@ -165,6 +165,15 @@ class RunStore:
             except ValueError:
                 continue  # cut short by a kill
         return events
+
+    def model_usage(self) -> ModelUsage:
+        """Tokens used so far, also before an interruption. Prices are not known to Makoto."""
+        calls = [event for event in self.events() if event["step"] == "model_call"]
+        return ModelUsage(
+            input_tokens=sum(call["input_tokens"] for call in calls),
+            output_tokens=sum(call["output_tokens"] for call in calls),
+            cost_usd=None if calls else 0,
+        )
 
     def status(self) -> str:
         """The verdict, or where an unfinished run stands."""

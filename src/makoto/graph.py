@@ -25,7 +25,7 @@ from makoto.agents import Agents, AuditRequest, ReaderRequest
 from makoto.agents.briefing import engineer_briefing, lead_briefing
 from makoto.policy import Action, allowed_actions
 from makoto.redact import approval_warnings, find_target_literals, scrub
-from makoto.report import Attempt, ModelUsage, RunRecord, build_report
+from makoto.report import Attempt, RunRecord, build_report
 from makoto.runner import Job, Runner, failed_result
 from makoto.schemas import ExperimentCode, Model, PaperSpec, RunMode, RunResult, RunStatus
 from makoto.state import RunState, Settings, gpu_seconds, progress_of
@@ -136,6 +136,7 @@ class Workflow:
             ReaderRequest(
                 paper_text=self.store.paper_text,
                 vram_budget_gb=budget,
+                minutes_per_seed=self.settings.minutes_per_seed,
                 feedback=state.get("feedback", ""),
                 previous_spec=state.get("spec"),
             )
@@ -182,7 +183,12 @@ class Workflow:
         previous = ExperimentCode.model_validate(state["code"]) if "code" in state else None
         code = self.agents.engineer(
             engineer_briefing(
-                _spec(state), attempts, previous, state.get("guidance", ""), state["vram_budget_gb"]
+                _spec(state),
+                attempts,
+                previous,
+                state.get("guidance", ""),
+                state["vram_budget_gb"],
+                self.settings.minutes_per_seed,
             )
         )
         self.store.write_code(number, code)
@@ -261,7 +267,7 @@ class Workflow:
             spec=_spec(state),
             seeds=self.settings.seed_list,
             attempts=attempts,
-            usage=ModelUsage(cost_usd=0),  # no models are called until Phase 4
+            usage=self.store.model_usage(),
             rerun_commands=commands,
             demo=info.demo,
         )
