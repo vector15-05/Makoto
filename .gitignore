@@ -2,6 +2,7 @@ CLAUDE.md
 MILESTONES.md
 
 .env
+.env.example
 .venv/
 __pycache__/
 runs/
