@@ -1,0 +1,14 @@
+A Tiny Linear Classifier for Two Overlapping Clouds
+
+THIS IS NOT A REAL PAPER. It was made up for the Makoto demo.
+
+Abstract. We show that a two-weight logistic regression separates two overlapping
+Gaussian clouds of points almost as well as is theoretically possible.
+
+Data. 400 training points and 2000 test points in two dimensions, with equal classes.
+The class centres are 3 standard deviations apart.
+
+Method. Logistic regression trained by stochastic gradient descent with a learning
+rate of 0.05 for 3 epochs.
+
+Table 1. Test accuracy: 93.1%.

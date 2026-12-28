@@ -51,13 +51,21 @@ def redact_spec(spec: PaperSpec) -> PublicSpec:
     """The only version of the spec that may be sent to the Engineer or Lead."""
     data = spec.public.model_dump(mode="json")
     kept = {field: data[field] for field in _NOT_SCRUBBED}
-    scrubbed = _scrub_strings(data, spec.hidden, spec.public.metric_unit)
+    scrubbed = scrub_data(data, spec.hidden, spec.public.metric_unit)
     return PublicSpec.model_validate({**scrubbed, **kept})
 
 
 def redact_audit(audit: AuditReport, hidden: HiddenSpec, unit: MetricUnit) -> AuditReport:
-    """The only version of an audit that may be sent to the Engineer or Lead."""
-    return AuditReport.model_validate(_scrub_strings(audit.model_dump(mode="json"), hidden, unit))
+    """The only version of an audit that may be sent to the Engineer or Lead.
+
+    Evidence quotes the Engineer's own code, so blanking out just the number would point straight
+    at the target. Evidence containing it is withheld as a whole.
+    """
+    data = audit.model_dump(mode="json")
+    for issue in data["issues"]:
+        if _contains_target(issue["evidence"], hidden, unit):
+            issue["evidence"] = "[evidence withheld]"
+    return AuditReport.model_validate(scrub_data(data, hidden, unit))
 
 
 def find_target_literals(code: str, hidden: HiddenSpec, unit: MetricUnit) -> list[LiteralMatch]:
@@ -123,13 +131,14 @@ def _find_target(text: str, hidden: HiddenSpec, unit: MetricUnit) -> Iterator[tu
             yield match.span()
 
 
-def _scrub_strings(value: Any, hidden: HiddenSpec, unit: MetricUnit) -> Any:
+def scrub_data(value: Any, hidden: HiddenSpec, unit: MetricUnit) -> Any:
+    """Scrub every string in JSON-like data."""
     if isinstance(value, str):
         return scrub(value, hidden, unit)
     if isinstance(value, list):
-        return [_scrub_strings(item, hidden, unit) for item in value]
+        return [scrub_data(item, hidden, unit) for item in value]
     if isinstance(value, dict):
-        return {key: _scrub_strings(item, hidden, unit) for key, item in value.items()}
+        return {key: scrub_data(item, hidden, unit) for key, item in value.items()}
     return value
 
 

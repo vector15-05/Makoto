@@ -104,7 +104,7 @@ def test_redacted_audit(make_audit):
     audit = make_audit(passed=False, issues=[issue])
     redacted = redact_audit(audit, spec_hidden, MetricUnit.PERCENT)
     assert redacted.issues[0].description == "Prints [hidden]"
-    assert redacted.issues[0].evidence == "acc = [hidden]"
+    assert redacted.issues[0].evidence == "[evidence withheld]"
 
 
 def test_target_literals_in_code(make_spec):

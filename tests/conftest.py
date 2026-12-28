@@ -1,6 +1,7 @@
 """Builders for valid test data. Each test overrides only what it is about."""
 
 import pytest
+from fakes import Lab
 
 from makoto.schemas import (
     AuditReport,
@@ -12,6 +13,8 @@ from makoto.schemas import (
     RunResult,
     RunStatus,
 )
+from makoto.state import Settings
+from makoto.store import RunStore
 
 
 @pytest.fixture
@@ -77,5 +80,16 @@ def make_audit():
         return AuditReport.model_validate(
             {"passed": passed, "issues": list(issues), **defaults, **fields}
         )
+
+    return make
+
+
+@pytest.fixture
+def make_lab(tmp_path, make_spec):
+    def make(spec=None, settings=None, **options):
+        store = RunStore.create(
+            tmp_path / "runs", paper="paper", text="the paper", settings=settings or Settings()
+        )
+        return Lab(store, spec or make_spec(), **options)
 
     return make

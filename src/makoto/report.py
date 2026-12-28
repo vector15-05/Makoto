@@ -1,7 +1,6 @@
 """Build report.json and render report.md from the same data (PRD section 11)."""
 
 from collections.abc import Iterable, Sequence
-from pathlib import Path
 
 from pydantic import Field
 
@@ -43,6 +42,7 @@ class RunRecord(Model):
     attempts: list[Attempt] = Field(default_factory=list)
     usage: ModelUsage = ModelUsage()
     rerun_commands: list[str] = Field(default_factory=list)
+    demo: bool = False
 
 
 class Report(Model):
@@ -73,11 +73,6 @@ def build_report(record: RunRecord) -> Report:
     )
 
 
-def write_report(report: Report, run_dir: Path) -> None:
-    (run_dir / "report.json").write_text(report.model_dump_json(indent=2) + "\n", encoding="utf-8")
-    (run_dir / "report.md").write_text(render_markdown(report), encoding="utf-8")
-
-
 def render_markdown(report: Report) -> str:
     record, outcome = report.record, report.outcome
     public, hidden = record.spec.public, record.spec.hidden
@@ -90,6 +85,12 @@ def render_markdown(report: Report) -> str:
         f"**Verdict: {_words(outcome.verdict)}.** {outcome.reason}",
         "",
     ]
+    if record.demo:
+        lines += [
+            "> **Demo:** the paper is made up and the agents are scripted. "
+            "The measured values are real.",
+            "",
+        ]
     if outcome.verdict is Verdict.NOT_REPRODUCED:
         lines += [
             "This does not prove the paper is wrong. The gap could come from a detail the paper "
@@ -111,10 +112,10 @@ def render_markdown(report: Report) -> str:
         ("Measure", "Value"),
         [
             ("Metric", f"{public.metric_name} ({direction} is better)"),
-            ("Target", _value(hidden.target_value, unit)),
-            ("Tolerance", _difference(hidden.tolerance, unit)),
-            ("Measured mean", _value(outcome.mean, unit)),
-            ("Standard deviation", _difference(outcome.standard_deviation, unit)),
+            ("Target", format_value(hidden.target_value, unit)),
+            ("Tolerance", format_difference(hidden.tolerance, unit)),
+            ("Measured mean", format_value(outcome.mean, unit)),
+            ("Standard deviation", format_difference(outcome.standard_deviation, unit)),
             ("Full run", _full_run_text(outcome)),
         ],
     )
@@ -126,11 +127,16 @@ def render_markdown(report: Report) -> str:
                 (
                     str(run.seed),
                     _words(run.status),
-                    _value(run.metric_value, unit),
+                    format_value(run.metric_value, unit),
                     "n/a" if run.peak_vram_gb is None else f"{run.peak_vram_gb:.2f} GB",
                     "" if run.status is RunStatus.OK else _last_line(run.log_tail),
                 )
                 for run in runs
+            ]
+            + [
+                (str(seed), "not run", "n/a", "n/a", "The run stopped before this seed.")
+                for seed in record.seeds
+                if seed not in {run.seed for run in runs}
             ],
         )
 
@@ -187,12 +193,15 @@ def render_markdown(report: Report) -> str:
     if last is None:
         lines += ["There is no code to run."]
     else:
-        lines += [
-            f"The final code is in `attempts/{last.number}/work/`. It was written by a model, "
-            "so run it in the sandbox image and not directly on your machine."
-        ]
+        origin = (
+            "It ships with Makoto, so it is safe to run directly."
+            if record.demo
+            else "It was written by a model, so run it in the sandbox image "
+            "and not directly on your machine."
+        )
+        lines += [f"The final code is in `attempts/{last.number}/work/`. {origin}"]
         if record.rerun_commands:
-            lines += ["", "```sh", *record.rerun_commands, "```"]
+            lines += ["", "From this run's folder:", "", "```sh", *record.rerun_commands, "```"]
     return "\n".join(lines) + "\n"
 
 
@@ -239,7 +248,7 @@ def _full_run_text(outcome: Outcome) -> str:
     return f"{_words(outcome.full_run_status)}: {count}"
 
 
-def _value(number: float | None, unit: MetricUnit) -> str:
+def format_value(number: float | None, unit: MetricUnit) -> str:
     if number is None:
         return "n/a"
     if unit is MetricUnit.PERCENT:
@@ -247,11 +256,11 @@ def _value(number: float | None, unit: MetricUnit) -> str:
     return f"{number:.6g} ({unit.value})"
 
 
-def _difference(number: float | None, unit: MetricUnit) -> str:
+def format_difference(number: float | None, unit: MetricUnit) -> str:
     """A gap between two percentages is in percentage points, not percent."""
     if number is not None and unit is MetricUnit.PERCENT:
-        return f"{number:.6g} percentage points"
-    return _value(number, unit)
+        return f"{number:.6g} percentage {'point' if number == 1 else 'points'}"
+    return format_value(number, unit)
 
 
 def _words(value: str) -> str:

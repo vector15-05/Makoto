@@ -1,5 +1,3 @@
-import json
-
 import pytest
 
 from makoto.report import (
@@ -8,7 +6,6 @@ from makoto.report import (
     RunRecord,
     build_report,
     render_markdown,
-    write_report,
 )
 from makoto.verdict import Verdict
 
@@ -146,8 +143,13 @@ def test_untrusted_text_cannot_add_headings_or_table_cells(make_record, make_spe
     assert "acc \\| x" in text
 
 
-def test_written_files_hold_the_same_data(make_record, tmp_path):
-    report = build_report(make_record())
-    write_report(report, tmp_path)
-    assert json.loads((tmp_path / "report.json").read_text()) == report.model_dump(mode="json")
-    assert (tmp_path / "report.md").read_text() == render_markdown(report)
+def test_seeds_that_never_ran_are_listed(make_record):
+    text = render(make_record(values=(98.4, 98.5)))
+    assert "| 2 | not run | n/a | n/a | The run stopped before this seed. |" in text
+
+
+def test_demo_reports_are_labelled(make_record):
+    text = render(make_record(demo=True))
+    assert text.index("the paper is made up") < text.index("## Claim")
+    assert "written by a model" not in text
+    assert "made up" not in render(make_record())
