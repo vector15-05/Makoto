@@ -107,7 +107,7 @@ Keys are read from the environment or `.env`, and are never written to a run fol
 
 ### Results
 
-The first full benchmark is still running, so there are no results to report yet.
+The benchmark has not been completed yet, so there are no results to report.
 
 ## Development
 
