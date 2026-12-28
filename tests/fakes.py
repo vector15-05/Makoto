@@ -28,6 +28,9 @@ class FakeRunner:
         self.prepared = []
         self.ran = []
 
+    def vram_budget_gb(self):
+        return 3.1
+
     def prepare(self, work, data, timeout_seconds):
         self.prepared.append(data)
         return self.prepare_results.pop(0) if self.prepare_results else PrepareResult(RunStatus.OK)
@@ -51,8 +54,8 @@ class FakeRunner:
             duration_seconds=self.seconds,
         )
 
-    def rerun_commands(self, work, data):
-        return [f"run {work} {data}"]
+    def rerun_commands(self, job, run_folder):
+        return [f"run attempt {job.attempt}"]
 
 
 class Lab:

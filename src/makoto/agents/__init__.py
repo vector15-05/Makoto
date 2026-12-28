@@ -23,6 +23,7 @@ from makoto.schemas import (
 
 class ReaderRequest(Model):
     paper_text: str
+    vram_budget_gb: float | None
     feedback: str = ""
     previous_spec: PaperSpec | None = None
 
@@ -40,6 +41,7 @@ class EngineerBriefing(Model):
 
     spec: PublicSpec
     attempt: int
+    vram_budget_gb: float | None
     guidance: str
     previous_code: ExperimentCode | None
     failures: list[RunFailure]

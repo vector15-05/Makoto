@@ -124,6 +124,9 @@ class DemoRunner:
     This is the one exception to the sandbox rule, because the code ships with Makoto.
     """
 
+    def vram_budget_gb(self) -> None:
+        return None
+
     def prepare(self, work: Path, data: Path, timeout_seconds: float) -> PrepareResult:
         status, _, log = _execute(work / "prepare.py", ["--data", data], timeout_seconds)
         return PrepareResult(status, log)
@@ -138,7 +141,8 @@ class DemoRunner:
             return measured_result(job, seconds, log)
         return failed_result(job, status, seconds, log)
 
-    def rerun_commands(self, work: str, data: str) -> list[str]:
+    def rerun_commands(self, job: Job, run_folder: Path) -> list[str]:
+        work, data = job.work.relative_to(run_folder), job.data.relative_to(run_folder)
         return [
             "mkdir -p rerun",
             f"python {work}/prepare.py --data {data}",

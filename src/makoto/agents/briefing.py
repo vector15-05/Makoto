@@ -15,13 +15,18 @@ from makoto.schemas import AuditReport, ExperimentCode, PaperSpec, RunStatus
 
 
 def engineer_briefing(
-    spec: PaperSpec, attempts: Sequence[Attempt], code: ExperimentCode | None, guidance: str
+    spec: PaperSpec,
+    attempts: Sequence[Attempt],
+    code: ExperimentCode | None,
+    guidance: str,
+    vram_budget_gb: float | None,
 ) -> EngineerBriefing:
     if code is not None:
         code = code.model_copy(update={"notes": _scrub(code.notes, spec)})
     return EngineerBriefing(
         spec=redact_spec(spec),
         attempt=len(attempts) + 1,
+        vram_budget_gb=vram_budget_gb,
         guidance=_scrub(guidance, spec),
         previous_code=code,
         failures=_failures(spec, attempts),

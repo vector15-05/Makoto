@@ -17,6 +17,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Self
 
+from makoto.errors import MakotoError
 from makoto.redact import redact_spec
 from makoto.report import Report, render_markdown
 from makoto.schemas import AuditReport, ExperimentCode, Model, PaperSpec, RunMode, RunResult
@@ -25,8 +26,8 @@ from makoto.state import Settings
 _RUN_ID = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 
 
-class StoreError(Exception):
-    """A problem to show to the user as it is."""
+class StoreError(MakotoError):
+    pass
 
 
 class RunInfo(Model):

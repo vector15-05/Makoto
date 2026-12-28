@@ -4,6 +4,7 @@ A killed step starts again from its beginning when the run is resumed. Steps the
 work to the run folder as they go, and reuse what they find there.
 """
 
+import dataclasses
 import functools
 import shutil
 import sqlite3
@@ -44,6 +45,7 @@ class ApprovalRequest(Model):
 
     spec: PaperSpec
     settings: Settings
+    vram_budget_gb: float | None
     warnings: list[str]
 
 
@@ -125,22 +127,33 @@ class Workflow:
         return graph.compile(checkpointer=checkpointer)
 
     def reader(self, state: RunState) -> RunState:
+        # Checked before the first paid call, so a missing GPU is found out for free.
+        budget = (
+            state["vram_budget_gb"] if "vram_budget_gb" in state else self.runner.vram_budget_gb()
+        )
         self.notify("Reader: extracting the claim")
         spec = self.agents.reader(
             ReaderRequest(
                 paper_text=self.store.paper_text,
+                vram_budget_gb=budget,
                 feedback=state.get("feedback", ""),
                 previous_spec=state.get("spec"),
             )
         )
         self.store.write_spec(spec)
-        return {"spec": spec.model_dump(mode="json"), "feedback": ""}
+        return {"spec": spec.model_dump(mode="json"), "feedback": "", "vram_budget_gb": budget}
 
     def approval(self, state: RunState) -> RunState:
         # This node runs again from the top after the pause, so nothing before it may have effects.
-        spec = _spec(state)
+        spec, budget = _spec(state), state["vram_budget_gb"]
+        warnings = approval_warnings(spec)
+        if budget is not None and spec.public.estimated_vram_gb > budget:
+            warnings.append(
+                f"The experiment may need {spec.public.estimated_vram_gb:g} GB of GPU memory, "
+                f"but only {budget:g} GB can be used."
+            )
         request = ApprovalRequest(
-            spec=spec, settings=self.settings, warnings=approval_warnings(spec)
+            spec=spec, settings=self.settings, vram_budget_gb=budget, warnings=warnings
         )
         answer = Approval.model_validate(interrupt(request.model_dump(mode="json")))
         return {"decision": answer.decision.value, "feedback": answer.feedback}
@@ -168,7 +181,9 @@ class Workflow:
         self.notify(f"Engineer: writing attempt {number}")
         previous = ExperimentCode.model_validate(state["code"]) if "code" in state else None
         code = self.agents.engineer(
-            engineer_briefing(_spec(state), attempts, previous, state.get("guidance", ""))
+            engineer_briefing(
+                _spec(state), attempts, previous, state.get("guidance", ""), state["vram_budget_gb"]
+            )
         )
         self.store.write_code(number, code)
         attempts.append(Attempt(number=number, changes=code.notes))
@@ -236,11 +251,10 @@ class Workflow:
         info, attempts = self.store.info, _attempts(state)
         commands = []
         if attempts:
-            code = ExperimentCode.model_validate(state["code"])
-            commands = self.runner.rerun_commands(
-                str(self.store.work_dir(attempts[-1].number).relative_to(self.store.path)),
-                str(self.store.data_dir(code).relative_to(self.store.path)),
-            )
+            seed = self.settings.seed_list[0]
+            job = self._job(state, RunMode.FULL, seed, self.settings.run_timeout_minutes * 60)
+            job = dataclasses.replace(job, out=self.store.path / "rerun")
+            commands = self.runner.rerun_commands(job, self.store.path)
         record = RunRecord(
             run_id=info.run_id,
             paper=info.paper,
@@ -265,6 +279,7 @@ class Workflow:
             data=self.store.data_dir(ExperimentCode.model_validate(state["code"])),
             out=self.store.out_dir(attempt, mode, seed),
             timeout_seconds=timeout_seconds,
+            vram_budget_gb=state["vram_budget_gb"],
             metric_name=public.metric_name,
             metric_unit=public.metric_unit,
         )

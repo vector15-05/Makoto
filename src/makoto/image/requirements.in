@@ -1,0 +1,11 @@
+# The packages an experiment may use. Agents can't install others.
+# After a change, regenerate requirements.txt with:
+#   uv pip compile requirements.in -o requirements.txt --generate-hashes --python-version 3.12 \
+#     --python-platform x86_64-manylinux_2_28 --torch-backend cu132
+datasets
+numpy
+pandas
+scikit-learn
+torch
+torchvision
+transformers

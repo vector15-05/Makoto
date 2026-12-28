@@ -10,12 +10,15 @@ from rich.markdown import Markdown
 from rich.table import Table
 from rich.text import Text
 
+from makoto import doctor as checks
+from makoto import sandbox
 from makoto.demo import PAPER, PAPER_TEXT, DemoRunner, demo_agents
+from makoto.errors import MakotoError
 from makoto.graph import Approval, ApprovalRequest, Decision, run_workflow
 from makoto.report import format_difference, format_value
 from makoto.schemas import ValueSource
 from makoto.state import Settings
-from makoto.store import RunStore, StoreError
+from makoto.store import RunStore
 from makoto.verdict import MIN_SUCCESSFUL_SEEDS
 
 RUNS = Path("runs")
@@ -26,6 +29,32 @@ app = typer.Typer(
     pretty_exceptions_enable=False,
 )
 console = Console()
+
+
+@app.command()
+def doctor() -> None:
+    """Check Docker, GPU access and the sandbox image."""
+    failed = False
+    for check in checks.run_checks(RUNS):
+        failed |= not check.passed
+        _say(f"{'ok  ' if check.passed else 'FAIL'}  {check.name}: {check.detail}")
+        if not check.passed and check.fix:
+            _say(f"      Fix: {check.fix}")
+    if failed:
+        raise typer.Exit(1)
+    _say("\nThis machine is ready.")
+
+
+@app.command()
+def build_image() -> None:
+    """Build the sandbox image. The first time, this downloads several GB."""
+    try:
+        built = sandbox.build_image()
+    except MakotoError as error:
+        _fail(str(error))
+    if not built:
+        _fail("The image could not be built. Docker's message is above.")
+    _say(f"Built {sandbox.image_tag()}")
 
 
 @app.command()
@@ -102,7 +131,7 @@ def report(run_id: str) -> None:
     """Print a report."""
     try:
         text = _open(run_id).read_report()
-    except StoreError as error:
+    except MakotoError as error:
         _fail(str(error))
     text = _printable(text)
     if console.is_terminal:
@@ -117,7 +146,7 @@ def _continue(store: RunStore) -> None:
         run_workflow(
             store, demo_agents(), DemoRunner(), ask=_ask, notify=lambda text: _say(f"  {text}")
         )
-    except StoreError as error:
+    except MakotoError as error:
         _fail(str(error))
     except (KeyboardInterrupt, typer.Abort):
         _say(f"\nStopped. Continue with: makoto resume {store.run_id}")
@@ -165,6 +194,8 @@ def _show(request: ApprovalRequest) -> None:
     for missing in public.missing_details:
         rows.append(("Assumption", f"{missing.detail}: {missing.assumption}"))
     feasible = "yes" if public.feasible else "NO"
+    budget = request.vram_budget_gb
+    vram = "" if budget is None else f", {budget:g} GB of VRAM"
     rows += [
         ("Feasible", f"{feasible}. {public.feasibility_reason}"),
         (
@@ -175,7 +206,7 @@ def _show(request: ApprovalRequest) -> None:
         (
             "Budget",
             f"{settings.seeds} seeds, {settings.max_gpu_minutes:g} GPU minutes in total, "
-            f"up to {settings.max_attempts} attempts",
+            f"up to {settings.max_attempts} attempts{vram}",
         ),
     ]
     rows += [("Warning", warning) for warning in request.warnings]
@@ -187,7 +218,7 @@ def _show(request: ApprovalRequest) -> None:
 def _open(run_id: str) -> RunStore:
     try:
         return RunStore.open(RUNS, run_id)
-    except StoreError as error:
+    except MakotoError as error:
         _fail(str(error))
 
 

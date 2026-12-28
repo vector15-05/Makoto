@@ -31,6 +31,7 @@ class Settings(Model):
 
 class RunState(TypedDict, total=False):
     run_id: str
+    vram_budget_gb: float | None  # measured once, so it stays the same for the whole run
     spec: dict[str, Any]  # PaperSpec, including the target
     decision: str  # the user's last answer at approval
     feedback: str  # for the Reader only
