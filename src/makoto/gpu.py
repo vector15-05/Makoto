@@ -8,6 +8,7 @@ import os
 import subprocess
 import tempfile
 import threading
+from collections import deque
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -64,6 +65,7 @@ class PeakMemory:
     def __init__(self, baseline_gb: float) -> None:
         self.baseline_gb = baseline_gb
         self.peak_gb = 0.0
+        self.recent_gb: deque[float] = deque(maxlen=300)  # the last minute, everything in use
 
     def __enter__(self) -> Self:
         # One process that keeps printing: starting nvidia-smi can take over a second.
@@ -86,7 +88,9 @@ class PeakMemory:
     def _read(self) -> None:
         for line in self._process.stdout:
             if line.strip().isdecimal():
-                self.peak_gb = max(self.peak_gb, int(line) / 1024 - self.baseline_gb)
+                used = int(line) / 1024
+                self.recent_gb.append(used)
+                self.peak_gb = max(self.peak_gb, used - self.baseline_gb)
 
 
 @contextmanager

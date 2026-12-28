@@ -99,3 +99,9 @@ def test_demo_runner_stops_at_the_time_limit(tmp_path):
 
 def test_the_broken_script_differs_from_the_working_one():
     assert demo.BROKEN_EXPERIMENT != demo.EXPERIMENT
+
+
+def test_without_a_command_the_app_opens_only_in_a_terminal(cli, tmp_path, monkeypatch):
+    result = cli()
+    assert result.exit_code == 0 and "Usage" in result.output
+    assert not (tmp_path / "runs").exists()

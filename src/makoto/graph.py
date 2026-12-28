@@ -66,6 +66,7 @@ def run_workflow(
     config = {"configurable": {"thread_id": store.run_id}}
     # LangGraph would send run data, target included, to LangSmith if its variables are set.
     with store.lock(), _checkpointer(store.root) as saver, tracing_context(enabled=False):
+        store.log_event("started")
         graph = Workflow(store, agents, runner, notify).compile(saver)
         while True:
             snapshot = graph.get_state(config)
@@ -81,6 +82,18 @@ def run_workflow(
             # "sync" saves each step before the next one starts. The default saves in the
             # background, so a kill could lose a finished step and repeat a paid model call.
             graph.invoke(step, config, durability="sync")
+
+
+def pending_approval(store: RunStore) -> ApprovalRequest | None:
+    """What a paused run is waiting to have approved."""
+    with _checkpointer(store.root) as saver:
+        graph = Workflow(store, None, None, print).compile(saver)  # only read, never run
+        interrupts = graph.get_state({"configurable": {"thread_id": store.run_id}}).interrupts
+    return ApprovalRequest.model_validate(interrupts[0].value) if interrupts else None
+
+
+# Parts of a step's result that go in the event log. The target must never be one of them.
+_LOGGED = ("decision", "action", "vram_budget_gb")
 
 
 class Workflow:
@@ -319,7 +332,7 @@ class Workflow:
             except Exception as error:
                 self.store.log_event(name, error=type(error).__name__)
                 raise
-            details = {key: update[key] for key in ("decision", "action") if key in update}
+            details = {key: update[key] for key in _LOGGED if key in update}
             duration = round(time.monotonic() - start, 3)
             self.store.log_event(name, duration_seconds=duration, **details)
             return update

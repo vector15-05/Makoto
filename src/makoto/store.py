@@ -11,6 +11,7 @@ import os
 import re
 import secrets
 import shutil
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -77,12 +78,36 @@ class RunStore:
     @contextmanager
     def lock(self) -> Iterator[None]:
         """Hold the run, so two terminals can't work on it. A killed process lets go of it."""
-        with (self.path / ".lock").open("w") as file:
-            try:
-                fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                raise StoreError(f"Run {self.run_id} is already active elsewhere.") from None
+        with self._lock_file.open("a+") as file:
+            for wait in (0.05, 0.1, 0.2, None):  # status() can hold the lock for a moment
+                try:
+                    fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if wait is None:
+                        message = f"Run {self.run_id} is already active elsewhere."
+                        raise StoreError(message) from None
+                    time.sleep(wait)
+            file.truncate(0)
+            file.write(str(os.getpid()))
+            file.flush()
             yield
+
+    def worker_pid(self) -> int | None:
+        """The process working on this run, if there is one."""
+        if not self._is_locked():
+            return None  # the number in the file is out of date
+        text = self._lock_file.read_text()
+        return int(text) if text.isdecimal() else None
+
+    @property
+    def console_log(self) -> Path:
+        """What a run started from the app last printed. It can show the target."""
+        return self.path / "console.log"
+
+    @property
+    def _lock_file(self) -> Path:
+        return self.path / ".lock"
 
     @property
     def info(self) -> RunInfo:
@@ -132,6 +157,20 @@ class RunStore:
         if not path.exists():
             return None
         return RunResult.model_validate_json(path.read_text(encoding="utf-8"))
+
+    def read_spec(self) -> PaperSpec | None:
+        """The spec as the user may see it: the target is there, but scrubbed from the text."""
+        paths = [self.path / f"spec.{part}.json" for part in ("public", "hidden")]
+        if not all(path.exists() for path in paths):
+            return None
+        public, hidden = (json.loads(path.read_text(encoding="utf-8")) for path in paths)
+        return PaperSpec.model_validate({"public": public, "hidden": hidden})
+
+    def read_audit(self) -> AuditReport | None:
+        path = self.path / "audit.json"
+        if not path.exists():
+            return None
+        return AuditReport.model_validate_json(path.read_text(encoding="utf-8"))
 
     def write_audit(self, audit: AuditReport) -> None:
         _write(self.path / "audit.json", audit.model_dump_json(indent=2))
@@ -191,11 +230,14 @@ class RunStore:
         return "interrupted"
 
     def _is_locked(self) -> bool:
-        try:
-            with self.lock():
-                return False
-        except StoreError:
-            return True
+        if not self._lock_file.exists():
+            return False
+        with self._lock_file.open() as file:
+            try:
+                fcntl.flock(file, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return True
+        return False
 
     def _attempt(self, attempt: int) -> Path:
         return self.path / "attempts" / str(attempt)

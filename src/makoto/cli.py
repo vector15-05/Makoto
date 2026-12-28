@@ -1,39 +1,43 @@
 """The `makoto` command."""
 
+import sys
 from pathlib import Path
 from typing import Annotated, NoReturn
 
 import typer
-from pydantic import ValidationError
 from rich.console import Console
 from rich.markdown import Markdown
 from rich.table import Table
 from rich.text import Text
 
 from makoto import doctor as checks
-from makoto import sandbox
-from makoto.agents.real import real_agents
-from makoto.config import load_config
-from makoto.demo import PAPER, PAPER_TEXT, DemoRunner, demo_agents
+from makoto import launch, sandbox
 from makoto.errors import MakotoError
-from makoto.graph import Approval, ApprovalRequest, Decision, run_workflow
-from makoto.models import ModelClient
-from makoto.paper import load_paper
-from makoto.report import format_difference, format_value
-from makoto.runner import DockerRunner
-from makoto.schemas import ValueSource
-from makoto.state import Settings
+from makoto.graph import Approval, ApprovalRequest, Decision
 from makoto.store import RunStore
 from makoto.verdict import MIN_SUCCESSFUL_SEEDS
+from makoto.view import approval_rows, printable
 
 RUNS = Path("runs")
 
-app = typer.Typer(
-    help="Reproduce one claim from a machine learning paper on your own GPU.",
-    no_args_is_help=True,
-    pretty_exceptions_enable=False,
-)
+app = typer.Typer(pretty_exceptions_enable=False)
 console = Console()
+
+
+@app.callback(invoke_without_command=True)
+def main(context: typer.Context) -> None:
+    """Reproduce one claim from a machine learning paper on your own GPU.
+
+    Without a command, this opens the app.
+    """
+    if context.invoked_subcommand:
+        return
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        typer.echo(context.get_help())
+        return
+    from makoto.tui import MakotoApp  # only loaded if needed, so the commands stay quick
+
+    MakotoApp(RUNS).run()
 
 
 @app.command()
@@ -77,24 +81,19 @@ def run(
 ) -> None:
     """Start a reproduction."""
     try:
-        settings = Settings(
+        settings = launch.make_settings(
             seeds=seeds,
             max_gpu_minutes=max_gpu_minutes,
             run_timeout_minutes=run_timeout,
             max_attempts=max_attempts,
             max_audit_revisions=max_audit_revisions,
         )
-    except ValidationError as error:
-        problem = error.errors()[0]
-        _fail(f"{problem['loc'][0]}: {problem['msg']}")
-    try:
-        load_config()  # checked before anything is downloaded
-        loaded = load_paper(paper)
+        store, was_cut = launch.new_run(RUNS, paper, settings)
     except MakotoError as error:
         _fail(str(error))
-    if loaded.was_cut:
+    if was_cut:
         _say("The paper is very long, so only its first part will be read.")
-    _continue(RunStore.create(RUNS, paper=loaded.source, text=loaded.text, settings=settings))
+    _continue(store)
 
 
 @app.command()
@@ -102,8 +101,7 @@ def demo() -> None:
     """Run a scripted example with no API key and no GPU."""
     _say("This demo uses a made-up paper and scripted agents. The training is real.")
     _say("Feedback at the approval step won't change anything, because the Reader is scripted.")
-    store = RunStore.create(RUNS, paper=PAPER, text=PAPER_TEXT, settings=Settings(), demo=True)
-    _continue(store)
+    _continue(launch.new_demo(RUNS))
 
 
 @app.command()
@@ -142,7 +140,7 @@ def report(run_id: str) -> None:
         text = _open(run_id).read_report()
     except MakotoError as error:
         _fail(str(error))
-    text = _printable(text)
+    text = printable(text)
     if console.is_terminal:
         console.print(Markdown(text))
     else:
@@ -156,12 +154,7 @@ def _continue(store: RunStore) -> None:
         _say(f"  {text}")
 
     try:
-        if store.info.demo:
-            agents, runner = demo_agents(), DemoRunner()
-        else:
-            client = ModelClient(load_config(), record=store.log_event, notify=notify)
-            agents, runner = real_agents(client), DockerRunner(store.run_id, notify)
-        run_workflow(store, agents, runner, ask=_ask, notify=notify)
+        launch.continue_run(store, _ask, notify)
     except MakotoError as error:
         _fail(f"{error}\n\nTo continue this run later: makoto resume {store.run_id}")
     except (KeyboardInterrupt, typer.Abort):
@@ -177,10 +170,9 @@ def _continue(store: RunStore) -> None:
 
 def _ask(request: ApprovalRequest) -> Approval:
     _show(request)
-    letters = {"a": Decision.APPROVE, "r": Decision.REJECT, "f": Decision.FEEDBACK}
     while True:
         answer = typer.prompt("[a]pprove, [r]eject or give [f]eedback").strip().lower()
-        decision = letters.get(answer[:1])
+        decision = launch.LETTERS.get(answer[:1])
         if decision is Decision.FEEDBACK:
             return Approval(decision=decision, feedback=typer.prompt("Feedback for the Reader"))
         if decision:
@@ -188,45 +180,10 @@ def _ask(request: ApprovalRequest) -> Approval:
 
 
 def _show(request: ApprovalRequest) -> None:
-    public, hidden, settings = request.spec.public, request.spec.hidden, request.settings
-    target = format_value(hidden.target_value, public.metric_unit)
-    direction = "higher" if public.higher_is_better else "lower"
-
     table = Table(show_header=False, title="Please check this before any code is written")
     table.add_column(style="bold", no_wrap=True)
     table.add_column()
-    rows = [
-        ("Paper", public.title),
-        ("Claim", public.claim),
-        ("Metric", f"{public.metric_name} ({direction} is better)"),
-        ("Target", f"{target}, from {hidden.source_quote_location}"),
-        ("Tolerance", format_difference(hidden.tolerance, public.metric_unit)),
-        ("Dataset", public.dataset),
-        ("Method", public.method),
-    ]
-    for item in public.hyperparameters:
-        if item.source is ValueSource.ASSUMED:
-            rows.append(("Assumption", f"{item.name} = {item.value}"))
-    for missing in public.missing_details:
-        rows.append(("Assumption", f"{missing.detail}: {missing.assumption}"))
-    feasible = "yes" if public.feasible else "NO"
-    budget = request.vram_budget_gb
-    vram = "" if budget is None else f", {budget:g} GB of VRAM"
-    rows += [
-        ("Feasible", f"{feasible}. {public.feasibility_reason}"),
-        (
-            "Estimate",
-            f"{public.estimated_vram_gb:g} GB of VRAM, "
-            f"{public.estimated_gpu_minutes:g} GPU minutes",
-        ),
-        (
-            "Budget",
-            f"{settings.seeds} seeds, {settings.max_gpu_minutes:g} GPU minutes in total, "
-            f"up to {settings.max_attempts} attempts{vram}",
-        ),
-    ]
-    rows += [("Warning", warning) for warning in request.warnings]
-    for name, value in rows:
+    for name, value in approval_rows(request):
         table.add_row(name, _safe(value))
     console.print(table)
 
@@ -249,9 +206,4 @@ def _fail(message: str) -> NoReturn:
 
 def _safe(text: str) -> Text:
     """Text from a paper, shown as it is and not read as formatting."""
-    return Text(_printable(text))
-
-
-def _printable(text: str) -> str:
-    """Drop control characters, which could otherwise rewrite what the terminal shows."""
-    return "".join(c for c in text if c.isprintable() or c == "\n")
+    return Text(printable(text))
